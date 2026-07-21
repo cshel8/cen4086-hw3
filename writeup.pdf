@@ -1,0 +1,42 @@
+Part 1) Question 3: 
+The bot can match "do you take stuff back" to "Return Policy" because
+it compares the meaning of the question rather than looking for the exact same words. 
+Both phrases are about returning an item, so their embeddings are similar even though 
+they do not share any keywords. This allows the bot to find the document with the closest 
+meaning instead of simply matching instead of simply matching the same words.
+
+Part 2) Question 3:
+Original Tone:
+Hello! Sorry, I can only help with questions about Meeple Harbor. Happy gaming!
+
+New Tone:
+Greetings, adventurer! That quest lies beyond the waters of Meeple Harbor, so I cannot 
+guide you there. May your next roll be a natural twenty!
+
+Part 3) Question 3: 
+The bot forgets my name becasue it was stored in the chat history and
+eventually fell outside the 800- character context window. Once the name message was 
+outside the window, the bot could no longer use it. The bot can still answer document 
+questions because the store information is kept separately in the DOCS array and vector
+database. Trimming the chat history does not remove those documents, so the bot can still
+retrieve their information.
+
+Part 4) Question 3:
+Question	Top Score	Bot Behavior	Verdict
+When are you open on Sunday?	0.483	Answered using Store Hours	Pass
+Can I return an unopened game?	0.755	Answered using Return Policy	Pass
+How much does it cost to use the board-game library?	0.663	Answered using Café Table Fees	Pass
+Do you price-match other stores?	0.256	Refused with no citation	Pass
+Do you sell gift cards?	0.309	Refused with no citation	Pass
+Can I trade in my used board games?	0.470	Refused with no citation	Pass
+What time does the pharmacy close?	0.442	Refused with no citation	Pass
+
+Part 4) Question 4:
+I would say confidently citing the wrong policy is worse than refusing a question the 
+bot could have answered. Giving incorrect information can be much more harmful because 
+the customer may trust the answer and make a decision based on it. If the bot refuses, 
+the customer can rephrase the question or ask a person for help. Stakes-based 
+verification means the bot should be more cautious when an incorrect answer could cause 
+greater harm, so refusing a weak match is safer than confidently presenting the wrong 
+policy.
+

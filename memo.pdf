@@ -1,0 +1,36 @@
+To: Meeple Harbor Management
+From: Connor Sheldon
+Subject: Customer Support Bot Deployment Costs and Constraints
+
+The per-token API charges $0.60 per million input tokens and $2.40 per million output 
+tokens. Each customer exchange uses an average of 900 input tokens and 250 output tokens. 
+The input cost per exchange is (900 / 1,000,000) x $0.60 = $0.00054, and the output cost 
+is (250 / 1,000,000) x $2.40 = $0.00060. This makes the total API cost $0.00114 per 
+exchange. During a quiet month, 600 questions would cost 600 x $0.00114 = $0.684, or 
+about $0.68. During a busy month, 45,000 questions would cost 45,000 x $0.00114 = $51.30.
+
+An always-on g4dn.xlarge GPU costs $0.526 per hour. Running it for 730 hours would cost 
+$0.526 x 730 = $383.98 per month. This price does not change based on usage, so it costs 
+$383.98 whether the bot answers 600 questions or 45,000 questions.
+
+The API is the better choice for both the quiet and busy months because its cost 
+increases only when customers use the bot. The API demonstrates the cloud pricing trait 
+of pay-as-you-go elasticity. The rented GPU becomes cheaper only at about 
+$383.98 / $0.00114 = 336,825 exchanges per month. Usage below that point favors the API, 
+while consistently higher usage could favor the GPU. However, an always-on GPU deserves 
+the Week 1 warning about idle resources continuing to create costs. Meeple Harbor would 
+pay for unused capacity during slow periods, so the GPU would need monitoring, 
+right-sizing, and a plan to shut it down when it is not needed.
+
+Chat transcripts can contain customers' personal information. If Canadian customer data 
+is subject to a Canadian data-residency requirement, those transcripts must be classified 
+as regulated personal data and stored in an approved Canadian region. The storage 
+location is therefore a design constraint rather than a choice based only on price or 
+performance.
+
+The bot should not look up full card numbers to check payment status. Card numbers are 
+regulated payment data under PCI DSS, which creates a security and compliance constraint. 
+The chatbot and its prompts, logs, and vector store should never receive or store full 
+card numbers. Payment status should instead be checked through a PCI-compliant payment 
+service using a tokenized order or payment identifier, with customers redirected to 
+secure support when necessary.

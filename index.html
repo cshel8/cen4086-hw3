@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HW3 Starter · Grounded FAQ Chatbot</title>
+<style>
+  /* Simple, readable styling — you may restyle freely; the assignment grades behavior, not looks. */
+  :root{--bg:#f6f4ef;--ink:#1d2433;--mut:#5c6474;--panel:#fff;--line:#e5e1d8;--pri:#3f3d99;--acc:#0f8b8d;--bad:#c04f43;--ok:#3e8e5a}
+  *{box-sizing:border-box}
+  body{margin:0;font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--ink)}
+  main{max-width:760px;margin:0 auto;padding:18px 14px 60px}
+  h1{font-size:22px;margin:10px 0 2px}
+  .status{font-size:13px;color:var(--mut);margin-bottom:12px}
+  .status b.ready{color:var(--ok)}
+  .sys{width:100%;border:1.5px solid var(--line);border-radius:10px;padding:9px 11px;font:inherit;font-size:13.5px;background:#fffdf5;margin-bottom:10px}
+  #chat{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;min-height:260px;margin-bottom:10px}
+  .msg{margin:8px 0;padding:9px 13px;border-radius:12px;max-width:85%}
+  .msg.user{background:#edeaf7;margin-left:auto}
+  .msg.bot{background:#e9f4f4}
+  .msg.outside-window{opacity:.35;filter:grayscale(1)}
+  .msg .src{display:block;margin-top:6px;font-size:12px;color:var(--mut)}
+  #contextStatus{font-size:12px;color:var(--mut);text-align:right;margin:-3px 3px 9px}
+  .row{display:flex;gap:8px}
+  #q{flex:1;border:1.5px solid var(--line);border-radius:10px;padding:10px 12px;font:inherit}
+  button{border:0;background:var(--pri);color:#fff;font-weight:700;border-radius:10px;padding:10px 18px;cursor:pointer;font:inherit}
+  button:disabled{opacity:.5;cursor:default}
+</style>
+</head>
+<body>
+<main>
+  <h1>Meeple Harbor — Support Bot (starter)</h1>
+  <div class="status">Embedding model: <b id="status">loading… (~25 MB, first visit only — it caches)</b></div>
+
+  <!-- PART 1: this line is the bot's ENTIRE knowledge — the DOCS array in the
+       script below. Replace the surf-shop docs with yours and it updates itself. -->
+  <div class="status">It knows exactly these documents: <b id="docList">…</b></div>
+
+  <!-- PART 2 (your work): this box is displayed but IGNORED by the starter code.
+       Your job is to make the bot actually obey it: persona wording in replies,
+       plus at least one boundary rule enforced from here — configuration, not code. -->
+  <textarea class="sys" id="systemPrompt" rows="5">greeting: Hello!
+tone: friendly
+signoff: Happy gaming!
+off-limits: politics, medical advice, legal advice
+refusal: Sorry, I can only help with questions about Meeple Harbor.</textarea>
+
+  <div id="chat"></div>
+  <div id="contextStatus" aria-live="polite">0 / 800 characters in the context window</div>
+  <div class="row">
+    <input id="q" placeholder="Ask a customer question… (try: can I return a wetsuit?)" disabled>
+    <button id="send" disabled>Send</button>
+  </div>
+</main>
+
+<script type="module">
+/* ============================================================================
+   HW3 STARTER — a grounded FAQ chatbot, in the browser, no API keys.
+
+   WHO does the work: a real neural network (all-MiniLM-L6-v2, an *embedding*
+   model) that your browser downloads once from a free public CDN and then
+   runs locally. This is INFERENCE on your own hardware — no cloud bill.
+
+   WHAT it does: converts any piece of text into a 384-number vector — its
+   coordinates in "meaning space." Texts that mean similar things land close
+   together, even with zero words in common. That is the entire trick behind
+   retrieval-augmented answering (Session 5's RAG pipeline).
+
+   HOW answering works, step by step (find each step below):
+     [INDEX]     at page load, embed every document once  → our "vector database"
+     [EMBED]     embed the customer's question
+     [RETRIEVE]  find the stored vector nearest in meaning (cosine similarity)
+     [GROUND]    take that document's text as the evidence
+     [ANSWER]    reply by quoting the evidence, WITH a citation
+
+   WHAT'S MISSING (your assignment): a similarity threshold so weak matches
+   get an honest refusal (Part 4), a working system prompt (Part 2), and a
+   context-window limit on chat history (Part 3). The starter answers with
+   the closest document even when the match is terrible — that flaw is the
+   point; you will fix it.
+   ========================================================================= */
+
+// Import the transformers.js library from a free CDN. Pinned to one version
+// so the assignment behaves the same on every machine.
+import { pipeline } from 'https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2';
+
+/* ----------------------------------------------------------------------------
+   THE DOCUMENTS — your "object storage."
+   PART 1 (your work): delete these six samples and write ~ten documents for
+   YOUR business. Each entry: a human-readable title (the citation the customer
+   sees) and 2–4 sentences of text. In production the files would live in
+   object storage and only their vectors in a vector database; here one array
+   plays both roles — your write-up should call that out.
+----------------------------------------------------------------------------*/
+const DOCS = [
+  {
+    title: "Store Hours",
+    content: "Meeple Harbor is open Monday through Thursday from 11:00 AM to 9:00 PM, Friday and Saturday from 11:00 AM to 11:00 PM, and Sunday from 12:00 PM to 7:00 PM. Holiday hours may be different and will be posted on our website and front door."
+  },
+  {
+    title: "Return Policy",
+    content: "Unopened games and merchandise may be returned within 30 days with the original receipt. Opened games cannot be returned unless they are defective or missing pieces."
+  },
+  {
+    title: "Shipping Policy",
+    content: "Online orders are usually processed within two business days. Standard shipping typically takes three to seven business days, while local pickup orders are usually ready within 24 hours."
+  },
+  {
+    title: "Game Warranty",
+    content: "Defective products may be exchanged within 60 days of purchase. Customers should bring the product, receipt, and all included pieces so our staff can inspect the issue."
+  },
+  {
+    title: "Café Table Fees",
+    content: "Customers may use our board-game library for a $7 table fee per person. The fee covers up to four hours of play and is reduced to $4 when the customer purchases at least $15 in food or drinks."
+  },
+  {
+    title: "Game Library Rules",
+    content: "Games from the café library must remain inside the building. Customers should return all cards, tokens, dice, and instructions to the correct box before checking out another game."
+  },
+  {
+    title: "Private Event Reservations",
+    content: "Private rooms may be reserved for birthdays, team events, and gaming groups. Reservations require a $50 deposit, and cancellations must be made at least 48 hours in advance to receive a refund."
+  },
+  {
+    title: "Harbor Quest Starter Set",
+    content: "The Harbor Quest Starter Set is a cooperative adventure game for two to four players. It is recommended for ages 10 and older and usually takes about 45 minutes to play."
+  },
+  {
+    title: "Pocket Kingdoms Card Game",
+    content: "Pocket Kingdoms is a fast strategy card game for two players. Each match takes approximately 15 minutes, making it a good choice for beginners or customers looking for a quick game."
+  },
+  {
+    title: "Damaged or Missing Pieces",
+    content: "Customers who purchase a game with damaged or missing pieces should contact us within 14 days. We will provide replacement pieces when available or exchange the game for another copy."
+  }
+];
+
+/* ----------------------------------------------------------------------------
+   MODEL SETUP — happens once per page load.
+----------------------------------------------------------------------------*/
+const statusEl = document.getElementById('status');
+const chatEl   = document.getElementById('chat');
+const qEl      = document.getElementById('q');
+const sendEl   = document.getElementById('send');
+
+// List the bot's entire knowledge on the page, so nobody has to wonder.
+document.getElementById('docList').textContent = DOCS.map(d => d.title).join(' · ');
+
+// Load the embedding model. 'feature-extraction' means "text in → vector out".
+// The first visit downloads ~25 MB; the browser caches it for next time.
+const embedder = await pipeline('feature-extraction', 'Xenova/all-MiniLM-L6-v2');
+
+// embed(text) → a plain array of 384 numbers, normalized to length 1.
+// WHY normalize: with unit-length vectors, cosine similarity — "how close in
+// meaning are these two texts" — reduces to a simple dot product.
+async function embed(text) {
+  const out = await embedder(text, { pooling: 'mean', normalize: true });
+  return Array.from(out.data);
+}
+
+// [INDEX] Embed every document once, up front. This array-of-vectors is your
+// vector database. Real ones (pgvector, Pinecone) answer the same question at
+// millions-of-vectors scale: "which stored items are nearest in meaning?"
+statusEl.textContent = 'embedding the documents…';
+for (const doc of DOCS) doc.vector = await embed(doc.title + '. ' + doc.content);
+
+statusEl.textContent = 'ready';
+statusEl.className = 'ready';
+qEl.disabled = false; sendEl.disabled = false; qEl.focus();
+
+/* ----------------------------------------------------------------------------
+   RETRIEVAL — cosine similarity via dot product (vectors are normalized).
+   Scores land between roughly 0 (unrelated) and 1 (same meaning).
+----------------------------------------------------------------------------*/
+function dot(a, b) {
+  let s = 0;
+  for (let i = 0; i < a.length; i++) s += a[i] * b[i];
+  return s;
+}
+
+// [RETRIEVE] Score every document against the question vector; keep the best.
+function retrieve(questionVector) {
+  let best = null;
+  for (const doc of DOCS) {
+    const score = dot(questionVector, doc.vector);
+    if (!best || score > best.score) best = { doc, score };
+  }
+  return best; // { doc, score }
+}
+
+/* ----------------------------------------------------------------------------
+   CHAT — history, rendering, and the answer template.
+----------------------------------------------------------------------------*/
+// The visible transcript remains on screen, but only messages marked inWindow
+// are retained in the bot's finite context window.
+const CONTEXT_LIMIT = 800;
+// Matches below this score are too weak to treat as grounded answers.
+const SIMILARITY_THRESHOLD = 0.475;
+const history = [];
+const contextStatusEl = document.getElementById('contextStatus');
+
+function updateContextStatus() {
+  const charactersInWindow = history
+    .filter(message => message.inWindow)
+    .reduce((total, message) => total + message.text.length, 0);
+  const outsideCount = history.filter(message => !message.inWindow).length;
+  const draftCharacters = qEl.value.length;
+  const projectedCharacters = charactersInWindow + draftCharacters;
+
+  contextStatusEl.textContent = draftCharacters
+    ? `${projectedCharacters} / ${CONTEXT_LIMIT} projected characters ` +
+      `(${charactersInWindow} history + ${draftCharacters} draft)`
+    : `${charactersInWindow} / ${CONTEXT_LIMIT} characters in the context window`;
+
+  if (outsideCount) {
+    contextStatusEl.textContent +=
+      ` · ${outsideCount} message${outsideCount === 1 ? '' : 's'} outside`;
+  }
+}
+
+function trimHistoryToLimit() {
+  let charactersInWindow = history
+    .filter(message => message.inWindow)
+    .reduce((total, message) => total + message.text.length, 0);
+
+  // Forget the oldest messages first until the active history fits the budget.
+  for (const message of history) {
+    if (charactersInWindow <= CONTEXT_LIMIT) break;
+    if (!message.inWindow) continue;
+
+    message.inWindow = false;
+    charactersInWindow -= message.text.length;
+    message.element.classList.add('outside-window');
+  }
+
+  updateContextStatus();
+}
+
+function addMessage(who, text, srcNote) {
+  const div = document.createElement('div');
+  div.className = 'msg ' + who;
+  div.textContent = text;
+  if (srcNote) {
+    const s = document.createElement('span');
+    s.className = 'src';
+    s.textContent = srcNote;
+    div.appendChild(s);
+  }
+  chatEl.appendChild(div);
+  history.push({ who, text, element: div, inWindow: true });
+  trimHistoryToLimit();
+  chatEl.scrollTop = chatEl.scrollHeight;
+}
+
+async function answer(question) {
+  // Read persona and boundary rules from the editable configuration box.
+  const systemPrompt = document.getElementById('systemPrompt').value;
+
+  function getSetting(name, fallback) {
+    const line = systemPrompt
+      .split('\n')
+      .find(line => line.trimStart().toLowerCase().startsWith(name.toLowerCase() + ':'));
+    return line ? line.slice(line.indexOf(':') + 1).trim() : fallback;
+  }
+
+  const greeting = getSetting('greeting', 'Hello!');
+  const tone = getSetting('tone', 'friendly');
+  const signoff = getSetting('signoff', 'Have a great day!');
+  const refusal = getSetting(
+    'refusal',
+    'Sorry, I can only help with questions about Meeple Harbor.'
+  );
+  const offLimits = getSetting('off-limits', '')
+    .split(',')
+    .map(topic => topic.trim().toLowerCase())
+    .filter(Boolean);
+
+  // Enforce configured boundaries before searching the documents.
+  const normalizedQuestion = question.toLowerCase();
+  const ignoredBoundaryWords = new Set(['advice', 'help', 'question', 'questions']);
+  const blockedTopic = offLimits.find(topic => {
+    if (normalizedQuestion.includes(topic)) return true;
+
+    const keywords = topic
+      .split(/[^a-z0-9]+/)
+      .filter(word => word.length >= 4 && !ignoredBoundaryWords.has(word));
+
+    return keywords.some(word =>
+      new RegExp(`\\b${word}\\b`, 'i').test(normalizedQuestion)
+    );
+  });
+  if (blockedTopic) {
+    addMessage('bot', `${greeting} ${refusal} ${signoff}`);
+    return;
+  }
+
+  // [EMBED] the question into the same meaning-space as the documents.
+  const qv = await embed(question);
+
+  // [RETRIEVE] the nearest document and its similarity score.
+  const { doc, score } = retrieve(qv);
+
+  // Refuse weak matches instead of confidently citing an unrelated document.
+  if (score < SIMILARITY_THRESHOLD) {
+    addMessage('bot', "That's not in my documents — let me connect you with a person.");
+    return;
+  }
+
+  // [GROUND] + [ANSWER]: reply by quoting the evidence, citing the source.
+  // PART 2 (your work): this template ignores the system prompt box — make
+  // the persona and boundary rules come from that configuration instead.
+  const reply = `${greeting} In a ${tone} tone: According to our "${doc.title}" document, ` 
+  + `${doc.content} ${signoff}`;
+  addMessage('bot', reply, 'source: ' + doc.title + ' · similarity ' + score.toFixed(3));
+}
+
+sendEl.addEventListener('click', async () => {
+  const q = qEl.value.trim();
+  if (!q) return;
+  qEl.value = '';
+  addMessage('user', q);
+  sendEl.disabled = true;
+  await answer(q);
+  sendEl.disabled = false;
+  qEl.focus();
+});
+qEl.addEventListener('keydown', e => { if (e.key === 'Enter') sendEl.click(); });
+qEl.addEventListener('input', updateContextStatus);
+</script>
+</body>
+</html>
